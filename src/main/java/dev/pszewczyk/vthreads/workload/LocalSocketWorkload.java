@@ -17,6 +17,7 @@ public final class LocalSocketWorkload implements AutoCloseable {
     private final int delayMs;
     private final ServerSocket serverSocket;
     private final ExecutorService serverExecutor;
+    private final Thread acceptThread;
     private final AtomicBoolean running = new AtomicBoolean(true);
 
     public LocalSocketWorkload(int delayMs) throws IOException {
@@ -24,9 +25,9 @@ public final class LocalSocketWorkload implements AutoCloseable {
             throw new IllegalArgumentException("delayMs must be >= 1");
         }
         this.delayMs = delayMs;
-        this.serverSocket = new ServerSocket(0, 512, InetAddress.getLoopbackAddress());
+        this.serverSocket = new ServerSocket(0, 1024, InetAddress.getLoopbackAddress());
         this.serverExecutor = Executors.newVirtualThreadPerTaskExecutor();
-        Thread.ofVirtual().name("local-echo-acceptor").start(this::acceptLoop);
+        this.acceptThread = Thread.ofVirtual().name("local-echo-acceptor").start(this::acceptLoop);
     }
 
     public int port() {
@@ -34,9 +35,13 @@ public final class LocalSocketWorkload implements AutoCloseable {
     }
 
     private void acceptLoop() {
-        while (running.get()) {
+        while (running.get() && !serverSocket.isClosed()) {
             try {
                 Socket client = serverSocket.accept();
+                if (!running.get()) {
+                    client.close();
+                    break;
+                }
                 serverExecutor.submit(() -> handleClient(client));
             } catch (IOException ignored) {
                 break;
@@ -56,7 +61,9 @@ public final class LocalSocketWorkload implements AutoCloseable {
                 out.flush();
             }
         } catch (IOException | InterruptedException ignored) {
-            Thread.currentThread().interrupt();
+            if (Thread.currentThread().isInterrupted()) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -65,6 +72,7 @@ public final class LocalSocketWorkload implements AutoCloseable {
         try (Socket socket = new Socket(InetAddress.getLoopbackAddress(), port());
              BufferedWriter out = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
              BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
+            socket.setSoTimeout(Math.max(5_000, delayMs * 40));
             out.write(payload);
             out.newLine();
             out.flush();
@@ -82,6 +90,11 @@ public final class LocalSocketWorkload implements AutoCloseable {
     public void close() throws IOException {
         running.set(false);
         serverSocket.close();
+        try {
+            acceptThread.join(1_000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
         serverExecutor.close();
     }
 }
