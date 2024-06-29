@@ -6,6 +6,14 @@ import dev.pszewczyk.vthreads.runner.BenchmarkRunner;
 import java.util.concurrent.Executors;
 import java.util.concurrent.locks.ReentrantLock;
 
+/**
+ * Demonstrates Java 21 virtual-thread carrier pinning when blocking inside a
+ * synchronized monitor versus unmounting cleanly inside a ReentrantLock.
+ *
+ * Each virtual thread uses its own distinct lock instance so there is zero
+ * logical lock contention; any serialization observed under synchronized is
+ * caused purely by carrier-thread pinning.
+ */
 public final class PinningDemo {
     private final BenchmarkRunner runner;
 
@@ -14,16 +22,14 @@ public final class PinningDemo {
     }
 
     public PinningComparisonResult run(int tasks, int delayMs) {
-        Object sharedMonitor = new Object();
-        ReentrantLock sharedLock = new ReentrantLock();
-
         BenchmarkResult syncResult = runner.executeWithExecutor(
             "Virtual Threads + synchronized (pinned)",
             "pinning",
             tasks,
             Executors.newVirtualThreadPerTaskExecutor(),
             taskId -> {
-                synchronized (sharedMonitor) {
+                Object perTaskMonitor = new Object();
+                synchronized (perTaskMonitor) {
                     sleepQuietly(delayMs);
                 }
             }
@@ -35,11 +41,12 @@ public final class PinningDemo {
             tasks,
             Executors.newVirtualThreadPerTaskExecutor(),
             taskId -> {
-                sharedLock.lock();
+                ReentrantLock perTaskLock = new ReentrantLock();
+                perTaskLock.lock();
                 try {
                     sleepQuietly(delayMs);
                 } finally {
-                    sharedLock.unlock();
+                    perTaskLock.unlock();
                 }
             }
         );
