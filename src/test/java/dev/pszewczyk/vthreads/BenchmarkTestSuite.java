@@ -111,7 +111,8 @@ public final class BenchmarkTestSuite {
     private static void testPinningComparison() {
         BenchmarkRunner runner = new BenchmarkRunner();
         PinningDemo demo = new PinningDemo(runner);
-        int tasks = Math.max(32, Runtime.getRuntime().availableProcessors() * 4);
+        int cores = Math.max(2, Runtime.getRuntime().availableProcessors());
+        int tasks = Math.min(256, cores * 6);
         PinningComparisonResult result = demo.run(tasks, 30);
 
         assertTrue(
@@ -119,7 +120,7 @@ public final class BenchmarkTestSuite {
             String.format("expected ReentrantLock (%.1fms) to finish faster than pinned synchronized (%.1fms)",
                 result.reentrantLockResult().totalWallMs(), result.synchronizedResult().totalWallMs())
         );
-        assertTrue(result.speedupRatio() > 1.2, "expected speedup ratio > 1.2x, got " + result.speedupRatio());
+        assertTrue(result.speedupRatio() > 1.5, "expected speedup ratio > 1.2x, got " + result.speedupRatio());
     }
 
     private static void testReportFormatter() {
