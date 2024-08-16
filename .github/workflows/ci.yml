@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21 LTS
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Compile main and test sources
+        run: |
+          mkdir -p out/main out/test
+          javac --release 21 -d out/main $(find src/main/java -name '*.java')
+          javac --release 21 -cp out/main -d out/test $(find src/test/java -name '*.java')
+
+      - name: Run deterministic test suite
+        run: java -cp out/main:out/test dev.pszewczyk.vthreads.BenchmarkTestSuite
